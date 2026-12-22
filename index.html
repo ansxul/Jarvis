@@ -1,173 +1,153 @@
-"""
-JARVIS - a simple voice assistant.
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;800&family=Exo+2:wght@300;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#020b18;--ink:#d8f6ff;--panel:rgba(8,38,68,.65);--arc:#35e0ff;--hot:#ffb547;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:var(--ink);font:300 16px/1.5 "Exo 2",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px 16px;
+background:radial-gradient(circle at 50% 25%,rgba(53,224,255,.18),transparent 55%),linear-gradient(rgba(53,224,255,.07) 1px,transparent 1px) 0 0/36px 36px,linear-gradient(90deg,rgba(53,224,255,.07) 1px,transparent 1px) 0 0/36px 36px,var(--bg)}
+h1{font:800 2.3rem Orbitron,sans-serif;letter-spacing:.35em;margin:0 -.35em 0 0;text-shadow:0 0 18px var(--arc)}
+#core{position:relative;width:190px;height:190px;margin:22px;border:0;border-radius:50%;cursor:pointer;color:var(--ink);font:500 1rem Orbitron,sans-serif;background:radial-gradient(circle,rgba(53,224,255,.55),rgba(53,224,255,.08) 45%,transparent 60%)}
+#core::before,#core::after{content:"";position:absolute;border-radius:50%;border:4px solid transparent}
+#core::before{inset:0;border-top-color:var(--arc);border-bottom-color:var(--arc);box-shadow:0 0 24px rgba(53,224,255,.4),inset 0 0 24px rgba(53,224,255,.4);animation:spin 8s linear infinite}
+#core::after{inset:22px;border:3px dashed var(--arc);animation:spin 14s linear infinite reverse}
+#core.on{color:var(--hot)}
+#core.on::before{border-top-color:var(--hot);border-bottom-color:var(--hot);animation-duration:1s}
+#core.on::after{border-color:var(--hot);animation-duration:2s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#core::before,#core::after{animation:none!important}}
+#log{width:100%;max-width:560px;height:280px;overflow-y:auto;background:var(--panel);border:1px solid var(--arc);box-shadow:0 0 22px rgba(53,224,255,.25);clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px);padding:18px}
+#log p{margin:0 0 8px}
+#log a{color:var(--arc)}
+.me{text-align:right;color:var(--arc)}
+form{display:flex;gap:8px;width:100%;max-width:560px;margin-top:12px}
+input,form button{font:inherit;padding:11px 14px;border:1px solid var(--arc);background:var(--panel);color:var(--ink)}
+input{flex:1;min-width:0}
+form button{font-family:Orbitron,sans-serif;background:var(--arc);color:var(--bg);cursor:pointer}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+</style>
+</head>
+<body>
+<h1>Jarvis</h1>
+<button id="core" aria-label="Speak a command">Speak</button>
+<p id="status">Tap the circle and speak, or type below.</p>
+<div id="log" aria-live="polite"></div>
+<form id="form">
+  <input id="text" placeholder="Try: open youtube" aria-label="Command" autocomplete="off">
+  <button>Send</button>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const sites = {youtube:"https://youtube.com", google:"https://google.com",
+  gmail:"https://mail.google.com", github:"https://github.com"};
 
-Install:  pip install SpeechRecognition pyttsx3 pyaudio
-Run:      python jarvis.py          (voice mode)
-          python jarvis.py --text   (typing mode, no microphone needed)
-"""
-import ast
-import datetime
-import json
-import operator
-import sys
-import urllib.parse
-import urllib.request
-import webbrowser
-from pathlib import Path
-
-try:
-    import speech_recognition as sr
-except ImportError:
-    sr = None
-try:
-    import pyttsx3
-except ImportError:
-    pyttsx3 = None
-
-NOTES = Path.home() / "jarvis_notes.txt"
-SITES = {
-    "youtube": "https://youtube.com",
-    "google": "https://google.com",
-    "gmail": "https://mail.google.com",
-    "github": "https://github.com",
+function add(text, who) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  p.className = who || "";
+  $("log").append(p);
+  $("log").scrollTop = $("log").scrollHeight;
 }
-OPS = {ast.Add: operator.add, ast.Sub: operator.sub,
-       ast.Mult: operator.mul, ast.Div: operator.truediv}
 
+function reply(text) {
+  add(text);
+  if (window.speechSynthesis) {
+    speechSynthesis.cancel();
+    speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+}
 
-def speak(text):
-    print(f"Jarvis: {text}")
-    if pyttsx3:
-        try:
-            engine = pyttsx3.init()
-            engine.setProperty("rate", 175)
-            engine.say(text)
-            engine.runAndWait()
-        except Exception:
-            pass  # the text is already printed
+function openPage(url, message) {
+  if (window.open(url, "_blank")) reply(message);
+  else {
+    reply("Your browser blocked the new tab. Use this link:");
+    const a = document.createElement("a");
+    a.href = url; a.target = "_blank"; a.textContent = url;
+    $("log").append(a);
+  }
+}
 
+function getNotes() {
+  try { return JSON.parse(localStorage.getItem("notes")) || []; }
+  catch { return []; }
+}
 
-def listen(recognizer):
-    with sr.Microphone() as source:
-        print("Listening...")
-        recognizer.adjust_for_ambient_noise(source, duration=0.5)
-        try:
-            audio = recognizer.listen(source, timeout=5, phrase_time_limit=8)
-            heard = recognizer.recognize_google(audio, language="en-IN").lower()
-        except (sr.WaitTimeoutError, sr.UnknownValueError):
-            return ""
-        except sr.RequestError:
-            speak("Speech service is unreachable. Check your internet.")
-            return ""
-    print(f"You: {heard}")
-    return heard
+async function handle(raw) {
+  const c = raw.toLowerCase().replace(/^jarvis[, ]*/, "").replace(/[?.!]+$/, "").trim();
+  if (!c) return;
+  add(raw, "me");
+  const sum = c.match(/(-?\d+(?:\.\d+)?)\s*([-+*\/x])\s*(-?\d+(?:\.\d+)?)/);
+  if (/^(hi|hello|hey)$/.test(c)) reply("Hello. How can I help?");
+  else if (c.startsWith("note ")) {
+    try {
+      localStorage.setItem("notes", JSON.stringify([...getNotes(), c.slice(5)]));
+      reply("Noted.");
+    } catch { reply("This browser won't let me save notes."); }
+  }
+  else if (c === "read notes") reply(getNotes().join(". ") || "You have no notes.");
+  else if (c.startsWith("open ")) {
+    const name = c.slice(5);
+    sites[name] ? openPage(sites[name], "Opening " + name) : reply("I don't know that site yet.");
+  }
+  else if (c.startsWith("search "))
+    openPage("https://google.com/search?q=" + encodeURIComponent(c.slice(7)), "Searching.");
+  else if (c.startsWith("play "))
+    openPage("https://youtube.com/results?search_query=" + encodeURIComponent(c.slice(5)), "Finding it on YouTube.");
+  else if (/\btime\b/.test(c)) reply("It is " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
+  else if (/\bdate\b/.test(c)) reply("Today is " + new Date().toDateString());
+  else if (sum) {
+    const a = +sum[1], b = +sum[3];
+    const result = {"+":a+b, "-":a-b, "*":a*b, x:a*b, "/":b ? a/b : "undefined"}[sum[2]];
+    reply("The answer is " + result);
+  }
+  else if (/^(who|what) is /.test(c)) {
+    try {
+      const title = c.replace(/^(who|what) is /, "").replace(/\b\w/g, m => m.toUpperCase());
+      const res = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/ /g, "_")));
+      const data = await res.json();
+      reply(res.ok && data.extract ? data.extract.split(". ").slice(0,2).join(". ") : "I found nothing on that.");
+    } catch { reply("I couldn't look that up. Check your internet."); }
+  }
+  else reply("Sorry, I don't know that command yet.");
+}
 
+$("form").onsubmit = e => {
+  e.preventDefault();
+  handle($("text").value);
+  $("text").value = "";
+};
 
-def calculate(expression):
-    """Safe arithmetic (no eval)."""
-    def walk(node):
-        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-            return node.value
-        if isinstance(node, ast.BinOp) and type(node.op) in OPS:
-            return OPS[type(node.op)](walk(node.left), walk(node.right))
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-            return -walk(node.operand)
-        raise ValueError("unsupported")
-    return walk(ast.parse(expression, mode="eval").body)
-
-
-def wikipedia_summary(topic):
-    title = urllib.parse.quote(topic.strip().title().replace(" ", "_"), safe="")
-    url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{title}"
-    request = urllib.request.Request(url, headers={"User-Agent": "Jarvis/1.0"})
-    with urllib.request.urlopen(request, timeout=8) as response:
-        text = json.load(response).get("extract", "")
-    return ". ".join(text.split(". ")[:2])
-
-
-def handle(command):
-    """Run one command. Returns False when Jarvis should stop."""
-    if command in ("exit", "quit", "stop", "goodbye", "bye"):
-        speak("Goodbye.")
-        return False
-
-    if command in ("hello", "hi", "hey"):
-        speak("Hello. How can I help?")
-    elif "time" in command.split():
-        speak(datetime.datetime.now().strftime("It is %I:%M %p"))
-    elif "date" in command.split():
-        speak(datetime.date.today().strftime("Today is %A, %d %B %Y"))
-    elif command.startswith("open "):
-        name = command[5:].strip()
-        if name in SITES:
-            speak(f"Opening {name}")
-            webbrowser.open(SITES[name])
-        else:
-            speak(f"I don't know the site {name} yet.")
-    elif command.startswith("search "):
-        query = command[7:]
-        speak(f"Searching for {query}")
-        webbrowser.open("https://google.com/search?q=" + urllib.parse.quote_plus(query))
-    elif command.startswith("play "):
-        query = command[5:]
-        speak(f"Finding {query} on YouTube")
-        webbrowser.open("https://youtube.com/results?search_query="
-                        + urllib.parse.quote_plus(query))
-    elif command.startswith(("who is ", "what is ")):
-        topic = command.split(" is ", 1)[1].rstrip("?")
-        try:
-            speak(f"The answer is {calculate(topic.replace('x', '*')):g}")
-            return True
-        except (ValueError, SyntaxError, ZeroDivisionError, OverflowError):
-            pass
-        try:
-            speak(wikipedia_summary(topic) or "I found nothing on that.")
-        except Exception:
-            speak("I couldn't look that up.")
-    elif command.startswith("note "):
-        with NOTES.open("a", encoding="utf-8") as file:
-            file.write(command[5:] + "\n")
-        speak("Noted.")
-    elif command == "read notes":
-        text = NOTES.read_text(encoding="utf-8") if NOTES.exists() else ""
-        speak(text or "You have no notes.")
-    else:
-        speak("Sorry, I don't know that command yet.")
-    return True
-
-
-def main():
-    text_mode = "--text" in sys.argv or sr is None
-    recognizer = None if text_mode else sr.Recognizer()
-    speak("Jarvis online.")
-    if text_mode:
-        print("Typing mode. Example: open youtube")
-    else:
-        print("Start each command with 'Jarvis'. Example: Jarvis, open youtube")
-
-    while True:
-        if text_mode:
-            command = input("You: ").lower().strip()
-        else:
-            try:
-                heard = listen(recognizer)
-            except (OSError, AttributeError):
-                print("Microphone unavailable, switching to typing mode.")
-                text_mode = True
-                continue
-            if "jarvis" not in heard:
-                continue
-            command = heard.split("jarvis", 1)[1].strip(" ,")
-            if not command:
-                speak("Yes?")
-                command = listen(recognizer)
-
-        if command and not handle(command):
-            break
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (KeyboardInterrupt, EOFError):
-        print("\nJarvis offline.")
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Recognition) {
+  $("status").textContent = "Voice isn't supported in this browser. Type below.";
+} else {
+  const rec = new Recognition();
+  rec.lang = "en-IN";
+  rec.onstart = () => { $("core").classList.add("on"); $("status").textContent = "Listening..."; };
+  rec.onresult = e => handle(e.results[0][0].transcript);
+  rec.onerror = e => $("status").textContent = "Microphone error: " + e.error;
+  rec.onend = () => {
+    $("core").classList.remove("on");
+    if ($("status").textContent === "Listening...") $("status").textContent = "Tap the circle to speak again.";
+  };
+  $("core").onclick = async () => {
+    try {
+      // Shows the browser's permission prompt if access isn't decided yet
+      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      stream.getTracks().forEach(t => t.stop());
+    } catch (err) {
+      $("status").textContent = err.name === "NotAllowedError"
+        ? "Microphone blocked. Allow it in your browser's site settings, then reload."
+        : "No usable microphone found. You can type below.";
+      return;
+    }
+    try { rec.start(); } catch {}
+  };
+}
+</script>
+</body>
+</html>
