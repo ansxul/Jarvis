@@ -53,11 +53,16 @@ function add(text, who) {
   $("log").scrollTop = $("log").scrollHeight;
 }
 
+let hindi = false;
+const say = (en, hi) => reply(hindi ? hi : en);
+
 function reply(text) {
   add(text);
   if (window.speechSynthesis) {
     speechSynthesis.cancel();
-    speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = hindi ? "hi-IN" : "en-IN";
+    speechSynthesis.speak(u);
   }
 }
 
@@ -77,42 +82,55 @@ function getNotes() {
 }
 
 async function handle(raw) {
-  const c = raw.toLowerCase().replace(/^jarvis[, ]*/, "").replace(/[?.!]+$/, "").trim();
+  const c = raw.toLowerCase().replace(/^(jarvis|जार्विस)[, ]*/, "").replace(/[?.!।]+$/, "").trim();
   if (!c) return;
   add(raw, "me");
-  const sum = c.match(/(-?\d+(?:\.\d+)?)\s*([-+*\/x])\s*(-?\d+(?:\.\d+)?)/);
-  if (/^(hi|hello|hey)$/.test(c)) reply("Hello. How can I help?");
-  else if (c.startsWith("note ")) {
+  hindi = /[\u0900-\u097F]/.test(c) || /\b(kya|kholo|batao|chalao|karo|kaun|namaste|samay|tarikh)\b/.test(c);
+  // Turn Hindi words into the English ones used below
+  const words = {"यूट्यूब":"youtube","गूगल":"google","जीमेल":"gmail","गिटहब":"github","ओपन":"open","खोलो":"kholo","खोलें":"kholo","सर्च":"search","प्ले":"play","चलाओ":"chalao","टाइम":"time","समय":"time","तारीख":"date","डेट":"date"};
+  let t = c;
+  for (const [from, to] of Object.entries(words)) t = t.split(from).join(to);
+
+  const sum = t.match(/(-?\d+(?:\.\d+)?)\s*([-+*\/x])\s*(-?\d+(?:\.\d+)?)/);
+  const site = Object.keys(sites).find(n => t.includes(n));
+  let m;
+  if (/^(hi|hello|hey|namaste|नमस्ते|हेलो)$/.test(t)) say("Hello. How can I help?", "नमस्ते। मैं क्या मदद करूँ?");
+  else if (site && /\b(open|kholo)\b/.test(t)) openPage(sites[site], hindi ? site + " खोल रहा हूँ" : "Opening " + site);
+  else if ((m = t.match(/^(?:play|chalao) (.+)|(.+?) (?:play karo|chalao)$/)))
+    openPage("https://youtube.com/results?search_query=" + encodeURIComponent(m[1] || m[2]), hindi ? "यूट्यूब पर ढूँढ रहा हूँ।" : "Finding it on YouTube.");
+  else if ((m = t.match(/^search (.+)|(.+?) search karo$/)))
+    openPage("https://google.com/search?q=" + encodeURIComponent(m[1] || m[2]), hindi ? "खोज रहा हूँ।" : "Searching.");
+  else if (t.startsWith("note ")) {
     try {
-      localStorage.setItem("notes", JSON.stringify([...getNotes(), c.slice(5)]));
-      reply("Noted.");
-    } catch { reply("This browser won't let me save notes."); }
+      localStorage.setItem("notes", JSON.stringify([...getNotes(), t.slice(5)]));
+      say("Noted.", "लिख लिया।");
+    } catch { say("I can't save notes here.", "मैं यहाँ नोट सेव नहीं कर सकता।"); }
   }
-  else if (c === "read notes") reply(getNotes().join(". ") || "You have no notes.");
-  else if (c.startsWith("open ")) {
-    const name = c.slice(5);
-    sites[name] ? openPage(sites[name], "Opening " + name) : reply("I don't know that site yet.");
+  else if (t === "read notes") reply(getNotes().join(". ") || "You have no notes.");
+  else if (/(^|\s)time(\s|$)/.test(t)) {
+    const now = new Date().toLocaleTimeString(hindi ? "hi-IN" : "en-IN", {hour:"2-digit", minute:"2-digit"});
+    say("It is " + now, "अभी समय है " + now);
   }
-  else if (c.startsWith("search "))
-    openPage("https://google.com/search?q=" + encodeURIComponent(c.slice(7)), "Searching.");
-  else if (c.startsWith("play "))
-    openPage("https://youtube.com/results?search_query=" + encodeURIComponent(c.slice(5)), "Finding it on YouTube.");
-  else if (/\btime\b/.test(c)) reply("It is " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}));
-  else if (/\bdate\b/.test(c)) reply("Today is " + new Date().toDateString());
+  else if (/(^|\s)(date|tarikh)(\s|$)/.test(t)) {
+    const today = new Date().toLocaleDateString(hindi ? "hi-IN" : "en-IN", {weekday:"long", day:"numeric", month:"long", year:"numeric"});
+    say("Today is " + today, "आज " + today + " है");
+  }
   else if (sum) {
     const a = +sum[1], b = +sum[3];
-    const result = {"+":a+b, "-":a-b, "*":a*b, x:a*b, "/":b ? a/b : "undefined"}[sum[2]];
-    reply("The answer is " + result);
+    const result = {"+":a+b, "-":a-b, "*":a*b, x:a*b, "/":b ? a/b : "∞"}[sum[2]];
+    say("The answer is " + result, "जवाब है " + result);
   }
-  else if (/^(who|what) is /.test(c)) {
+  else if ((m = t.match(/^(?:who|what) is (.+)|(.+?) (?:kaun|kya|कौन|क्या) (?:hai|hain|है|हैं|था|थे)$/))) {
     try {
-      const title = c.replace(/^(who|what) is /, "").replace(/\b\w/g, m => m.toUpperCase());
-      const res = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title.replace(/ /g, "_")));
-      const data = await res.json();
-      reply(res.ok && data.extract ? data.extract.split(". ").slice(0,2).join(". ") : "I found nothing on that.");
-    } catch { reply("I couldn't look that up. Check your internet."); }
+      const topic = m[1] || m[2];
+      const wiki = "https://" + (hindi ? "hi" : "en") + ".wikipedia.org/";
+      const found = await (await fetch(wiki + "w/api.php?action=opensearch&origin=*&limit=1&search=" + encodeURIComponent(topic))).json();
+      if (!found[1].length) return say("I found nothing on that.", "इस पर कुछ नहीं मिला।");
+      const data = await (await fetch(wiki + "api/rest_v1/page/summary/" + encodeURIComponent(found[1][0].replace(/ /g, "_")))).json();
+      reply(data.extract.split(/(?<=[.।]) /).slice(0,2).join(" "));
+    } catch { say("I couldn't look that up.", "मैं यह खोज नहीं पाया।"); }
   }
-  else reply("Sorry, I don't know that command yet.");
+  else openPage("https://google.com/search?q=" + encodeURIComponent(c), hindi ? "गूगल पर खोज रहा हूँ।" : "Searching Google.");
 }
 
 $("form").onsubmit = e => {
@@ -126,7 +144,7 @@ if (!Recognition) {
   $("status").textContent = "Voice isn't supported in this browser. Type below.";
 } else {
   const rec = new Recognition();
-  rec.lang = "en-IN";
+  rec.lang = "hi-IN";
   rec.onstart = () => { $("core").classList.add("on"); $("status").textContent = "Listening..."; };
   rec.onresult = e => handle(e.results[0][0].transcript);
   rec.onerror = e => $("status").textContent = "Microphone error: " + e.error;
