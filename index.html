@@ -81,6 +81,21 @@ function getNotes() {
   catch { return []; }
 }
 
+// Answers from Wikipedia, shown and spoken inside the page
+async function answer(topic) {
+  try {
+    for (const lang of hindi ? ["hi", "en"] : ["en"]) {
+      const wiki = "https://" + lang + ".wikipedia.org/";
+      const found = await (await fetch(wiki + "w/api.php?action=query&list=search&format=json&origin=*&srlimit=1&srsearch=" + encodeURIComponent(topic))).json();
+      const hit = found.query.search[0];
+      if (!hit) continue;
+      const data = await (await fetch(wiki + "api/rest_v1/page/summary/" + encodeURIComponent(hit.title.replace(/ /g, "_")))).json();
+      if (data.extract) return reply(data.title + ": " + data.extract.split(/(?<=[.।]) /).slice(0,3).join(" "));
+    }
+    say("I found nothing on that.", "इस पर कुछ नहीं मिला।");
+  } catch { say("I couldn't look that up. Check your internet.", "खोज नहीं पाया। इंटरनेट जाँचें।"); }
+}
+
 async function handle(raw) {
   const c = raw.toLowerCase().replace(/^(jarvis|जार्विस)[, ]*/, "").replace(/[?.!।]+$/, "").trim();
   if (!c) return;
@@ -99,7 +114,7 @@ async function handle(raw) {
   else if ((m = t.match(/^(?:play|chalao) (.+)|(.+?) (?:play karo|chalao)$/)))
     openPage("https://youtube.com/results?search_query=" + encodeURIComponent(m[1] || m[2]), hindi ? "यूट्यूब पर ढूँढ रहा हूँ।" : "Finding it on YouTube.");
   else if ((m = t.match(/^search (.+)|(.+?) search karo$/)))
-    openPage("https://google.com/search?q=" + encodeURIComponent(m[1] || m[2]), hindi ? "खोज रहा हूँ।" : "Searching.");
+    await answer(m[1] || m[2]);
   else if (t.startsWith("note ")) {
     try {
       localStorage.setItem("notes", JSON.stringify([...getNotes(), t.slice(5)]));
@@ -120,17 +135,7 @@ async function handle(raw) {
     const result = {"+":a+b, "-":a-b, "*":a*b, x:a*b, "/":b ? a/b : "∞"}[sum[2]];
     say("The answer is " + result, "जवाब है " + result);
   }
-  else if ((m = t.match(/^(?:who|what) is (.+)|(.+?) (?:kaun|kya|कौन|क्या) (?:hai|hain|है|हैं|था|थे)$/))) {
-    try {
-      const topic = m[1] || m[2];
-      const wiki = "https://" + (hindi ? "hi" : "en") + ".wikipedia.org/";
-      const found = await (await fetch(wiki + "w/api.php?action=opensearch&origin=*&limit=1&search=" + encodeURIComponent(topic))).json();
-      if (!found[1].length) return say("I found nothing on that.", "इस पर कुछ नहीं मिला।");
-      const data = await (await fetch(wiki + "api/rest_v1/page/summary/" + encodeURIComponent(found[1][0].replace(/ /g, "_")))).json();
-      reply(data.extract.split(/(?<=[.।]) /).slice(0,2).join(" "));
-    } catch { say("I couldn't look that up.", "मैं यह खोज नहीं पाया।"); }
-  }
-  else openPage("https://google.com/search?q=" + encodeURIComponent(c), hindi ? "गूगल पर खोज रहा हूँ।" : "Searching Google.");
+  else await answer(t.replace(/^(who|what) is /, "").replace(/ (kaun|kya|कौन|क्या) (hai|hain|है|हैं|था|थे)$/, ""));
 }
 
 $("form").onsubmit = e => {
